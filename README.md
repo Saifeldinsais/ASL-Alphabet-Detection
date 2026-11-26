@@ -1,112 +1,114 @@
 # ASL Alphabet Detection with a Live Typing Interface
 
-AMIT Data Science & AI Diploma graduation project (4 weeks, 1-2 members). The goal is to recognize American Sign Language letters from a webcam and write them as text in real time.
+AMIT Data Science & AI Diploma graduation project. The system recognizes American Sign Language letters from images or a webcam and writes them as text.
 
-**Core idea: landmarks -> tabular data.** Instead of training a CNN on pixels, we use the MediaPipe Hand Landmarker to turn every image or webcam frame into 21 hand keypoints (x, y, z) = **63 numbers**. Classification then becomes a tabular problem, so the course's 8 preprocessing and evaluation steps apply naturally.
+**Idea:** instead of training a CNN on pixels, the MediaPipe Hand Landmarker turns every image into 21 hand points (x, y, z) = 63 numbers. Classification then becomes a tabular problem: `image -> MediaPipe landmarks -> normalize -> classifier -> letter`.
+
+Repository: https://github.com/Saifeldinsais/ASL-Alphabet-Detection
 
 ## Project structure
 
 ```
 gp/
-├── .venv/               Python 3.12 virtual environment (not committed)
-├── requirements.txt     Python dependencies
-├── check_env.py         Verifies libraries, MediaPipe model and webcam
+├── notebooks/
+│   └── asl_project_demo.ipynb   The whole project: data, analysis, training, testing, webcam interface
+├── models/
+│   ├── hand_landmarker.task     MediaPipe hand model (committed)
+│   └── asl_model.joblib         Trained model, created by the notebook (not committed)
 ├── data/
-│   ├── raw/             Kaggle ASL Alphabet images (unzipped here)
-│   └── processed/       CSVs: raw landmarks, cleaned/normalized features, own webcam samples
-├── models/              hand_landmarker.task (MediaPipe) + trained classifier, label encoder, feature list
-├── src/                 Reusable helpers: landmark extraction, feature normalization, shared by notebooks and app
-├── notebooks/           01_eda_preprocessing.ipynb, 02_modeling_evaluation.ipynb
-└── app/                 Live webcam application (OpenCV window)
+│   ├── raw/                     Downloaded datasets (not committed)
+│   └── processed/               landmarks.csv cache, created by the notebook (not committed)
+├── src/make_split.py            Standalone helper, not used by the notebook
+├── requirements.txt             Python dependencies
+└── check_env.py                 Checks libraries, MediaPipe model and webcam
 ```
 
 ## Setup
 
+All commands are run from inside the `gp/` folder. Python 3.12 is required.
+
 ```bash
-# Option A (uv)
+cd gp
+
+# Option A: uv
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 
-# Option B (plain venv)
+# Option B: plain venv
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
-# Verify everything
+# Check the environment
 .venv/bin/python check_env.py
 ```
 
-- **macOS camera permission:** System Settings > Privacy & Security > Camera, enable it for the terminal app or IDE you run Python from (Terminal, iTerm, VS Code, ...). Restart that app afterwards.
-- **Jupyter / VS Code kernel:** open a notebook, click "Select Kernel" > "Python Environments" and pick `.venv` (Python 3.12). To register it for classic Jupyter: `.venv/bin/python -m ipykernel install --user --name asl-gp`.
-- **MediaPipe model missing?**
-  ```bash
-  curl -L -o models/hand_landmarker.task \
-    https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
-  ```
+If `models/hand_landmarker.task` is missing:
 
-## Dataset
+```bash
+curl -L -o models/hand_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+```
 
-Kaggle **ASL Alphabet** by grassknoted: https://www.kaggle.com/datasets/grassknoted/asl-alphabet
+## Data
 
-- ~87,000 images, 200x200 px, **29 classes**: A-Z, `space`, `del`, `nothing`.
-- Download and unzip into `data/raw/`.
-- `space` and `del` become app gestures (space / backspace); `nothing` means no hand and is missing landmarks by design.
-- Later, record about 200 of your own webcam samples per letter. They serve as a real-world test set (see Gotchas).
+The datasets are not in the repository. Download both from Kaggle and unzip them into `gp/data/raw/`.
 
-## Roadmap
+| Use | Dataset | Content |
+|-----|---------|---------|
+| Train / validation | [grassknoted/asl-alphabet](https://www.kaggle.com/datasets/grassknoted/asl-alphabet) | 29 classes (A-Z, `space`, `del`, `nothing`) x 3000 images |
+| Test | [danrasband/asl-alphabet-test](https://www.kaggle.com/datasets/danrasband/asl-alphabet-test) | 30 images per class, different signers |
 
-### Week 1 - Data pipeline and first exploration
-- [ ] Write a landmark extraction script (in `src/`): image -> 63 coordinate columns + `label`, `handedness`, `img_width`, `img_height`, `source`. Add a `--per-class N` option to subsample while developing.
-- [ ] When no hand is detected, write a row of NaNs (keep the label). This is your genuine "missing values" step later.
-- [ ] Run extraction on the full dataset (use multiprocessing, one detector per process) and save to `data/processed/`.
-- [ ] Write a webcam data-collection script: press a key to choose the letter, save landmarks (same column format, `source="webcam"`) to a separate CSV.
-- [ ] Step 1 - Explore: shape, dtypes, class counts, summary stats, detection rate per class.
-- [ ] Step 2 - Duplicates: exact duplicates, and near-duplicates (video-burst frames: round coordinates or use a distance threshold) and decide what to drop.
+The notebook expects exactly this layout:
 
-### Week 2 - Cleaning and visualization
-- [ ] Step 3 - Missing values: missingness is all-or-nothing per row (a hand is detected or not), so there is nothing sensible to impute. Justify **deletion** over imputation. `nothing` is missing by design, so treat it separately (e.g. keep it as a class by other means, or handle it in the app by "no hand detected").
-- [ ] Feature normalization (wrist to origin, scale by hand size, mirror left hands) **before** outlier detection, otherwise "outliers" are just hands at different positions or distances.
-- [ ] Step 4 - Outliers: try Z-score, IQR and Isolation Forest. Hint: fit **per class**, since letters differ naturally in shape. Compare how many rows each method flags and justify what you remove.
-- [ ] Step 5 - Visualization, at least 5-7 plots: class balance, histograms/KDE of selected features, correlation heatmap, pairplot (a few features), average hand skeleton per letter, PCA (2D scatter colored by class), before/after normalization.
+```
+gp/data/raw/grassknoted/asl_alphabet_train/asl_alphabet_train/A/A1.jpg ...
+gp/data/raw/danrasband/A/A0001_test.jpg ...
+```
 
-### Week 3 - Modeling and evaluation
-- [ ] Step 6 - Imbalance: check class distribution after cleaning. Options: SMOTE, ADASYN, class weights. Apply resampling **only to the training split**, or inside CV via an `imblearn` Pipeline. Never before splitting.
-- [ ] Baselines: DummyClassifier and Logistic Regression.
-- [ ] Candidates: Random Forest, Gradient Boosting (`HistGradientBoostingClassifier`), MLP. Tune with cross-validation.
-- [ ] Step 7 - Over/underfitting: train vs CV score gap, learning curves, a validation curve, regularization. Try extra features such as fingertip-to-fingertip and fingertip-to-wrist distances, joint angles.
-- [ ] Step 8 - Metrics: accuracy, macro precision/recall/F1, ROC-AUC (one-vs-rest), confusion matrix (which letters get confused, e.g. M/N/T), ROC curves, and a baseline vs final model table.
-- [ ] Evaluate on your own webcam recordings as well, and compare with the random-split score.
-- [ ] Save with joblib: the model, the **label encoder**, and the **feature column list**.
+Each class has its own folder (`A`, `B`, ..., `space`, `del`, `nothing`). If your unzip adds an extra folder level, move the folders so the paths match.
 
-### Week 4 - Live app and delivery
-- [ ] OpenCV window with live webcam feed; flip the frame for a selfie view (but keep the landmark handling consistent with training, see Gotchas).
-- [ ] Smooth predictions over several frames (e.g. majority vote over the last N) and require the sign to be held for a moment before typing.
-- [ ] Add a lock so holding a letter types it only once; the hand must change or leave before the same letter can repeat.
-- [ ] Handle the `space` and `del` gestures; show the current text on screen.
-- [ ] Optional: text-to-speech with the macOS `say` command.
-- [ ] Write the report and prepare the slides (include the pipeline, the 8 steps, results, limitations).
+## Run
 
-## The 8 required steps for this dataset
+1. Open the notebook with Jupyter:
+   ```bash
+   .venv/bin/jupyter notebook notebooks/asl_project_demo.ipynb
+   ```
+   or open it in VS Code and select the `.venv` (Python 3.12) kernel.
+2. Run All.
 
-| # | Step | What it means here |
-|---|------|--------------------|
-| 1 | Data exploration | Shape, dtypes, class counts, detection rate, coordinate ranges |
-| 2 | Duplicates | Exact and near-duplicate rows from video-burst frames |
-| 3 | Missing values | NaN rows where no hand was detected; delete (all-or-nothing), `nothing` class is by design |
-| 4 | Outliers | Z-score / IQR / Isolation Forest on normalized features, per class |
-| 5 | Visualization | Class balance, distributions, correlations, mean skeleton, PCA |
-| 6 | Imbalance | SMOTE / ADASYN / class weights, training split only |
-| 7 | Over/underfitting | Train vs CV gap, learning and validation curves, regularization, feature engineering |
-| 8 | Metrics | Accuracy, macro P/R/F1, ROC-AUC OvR, confusion matrix, baseline vs final table |
+The first run extracts landmarks from about 88k images (about 11 minutes) and caches them in `data/processed/landmarks.csv`. Later runs reuse the cache and take about 30 seconds. The trained model is saved to `models/asl_model.joblib`.
 
-## Gotchas (verified in this environment)
+### Webcam interface (section 7)
 
-- **MediaPipe API changed.** MediaPipe 1.x removed `mp.solutions.hands`, which most online tutorials use. Use the Tasks API: `from mediapipe.tasks.python import vision, BaseOptions`, then `vision.HandLandmarker` with `vision.HandLandmarkerOptions(base_options=BaseOptions(model_asset_path="models/hand_landmarker.task"), num_hands=1, running_mode=vision.RunningMode.IMAGE)` (or `VIDEO` for the webcam). Wrap frames with `mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_array)` and call `detect(image)` for images or `detect_for_video(image, timestamp_ms)` for the webcam. OpenCV gives **BGR**, so convert to RGB first.
-- **Coordinates are normalized per axis.** Landmark x and y are divided by image width and height separately. A 640x480 webcam frame and a 200x200 dataset image distort shapes differently, so multiply by the image size (rescale to pixels) before normalizing.
-- **Normalize the hand itself.** Move the wrist to the origin and divide by a hand-size measure (e.g. wrist to middle-finger base). Mirror left hands so every sample looks like a right hand. MediaPipe's handedness label assumes a mirrored/selfie image, so mirroring all "Left" hands keeps dataset and webcam consistent. Use the exact same function in training and in the app.
-- **Near-duplicate frames inflate accuracy.** Kaggle images come from video bursts, so a random train/test split puts almost identical frames on both sides and overestimates accuracy. Test on your own webcam recordings too (or split by groups) and discuss the gap in the report.
-- **pandas 3 change.** `groupby(...).apply(...)` no longer passes the grouping column to the function. To sample N rows per class use `df.sample(frac=1, random_state=0).groupby("label").head(N)`.
-- **XGBoost on macOS** needs `brew install libomp`. scikit-learn's `HistGradientBoostingClassifier` is an equivalent with no extra install.
-- **Extraction speed.** Processing all 87k images in one process is slow. Use multiprocessing (one detector per process), and subsample per class while developing.
+Run the last cell of the notebook (after the model has been saved). A window opens with the live camera, the current prediction and the written text.
 
-## Getting help
+- Hold a sign for about 15 frames to write the letter.
+- The `space` sign adds a space, the `del` sign deletes the last character.
+- Press `q` to quit and `c` to clear the text.
+- Use your right hand and a plain background.
+- macOS: allow camera access in System Settings > Privacy & Security > Camera for Terminal or VS Code, then restart that app.
 
-At any step you can ask Claude Code for hints, explanations, or a review of your work. It is set up to guide you, while you write the solution yourself.
+## Notebook sections
+
+| Section | Content | Required step |
+|---------|---------|---------------|
+| 1 | Imports and paths | |
+| 2 | Load data: frame-based 85/15 train/validation split per class (avoids near-duplicate leakage), landmark extraction | |
+| 3 | Data analysis and visualization (7 plots) | Exploration, visualization |
+| 4 | Preprocessing: duplicates, missing values (images with no detected hand are dropped, so the `nothing` class is removed, leaving 28 classes), normalization, outliers (Z-score, IQR, Isolation Forest), SMOTE, scaling | Duplicates, missing values, outliers, imbalance |
+| 5 | Training: Logistic Regression, KNN, Random Forest, MLP; overfitting check, learning curve | Over/underfitting |
+| 6 | Testing: metrics, confusion matrix, classification report, save model | Metrics |
+| 7 | Webcam interface | |
+
+## Results
+
+| Model | Val accuracy | Test accuracy | Test macro F1 |
+|-------|--------------|---------------|---------------|
+| Logistic Regression (baseline) | 0.929 | 0.872 | 0.861 |
+| MLP (best) | 0.950 | 0.891 | 0.883 |
+
+The test set comes from different signers, so it is lower than validation. The weakest letters are N, C, M and O; V is often predicted as K.
+
+## Notes
+
+- MediaPipe 1.x removed `mp.solutions.hands`. The project uses the Tasks API (`vision.HandLandmarker`).
+- XGBoost is not used because it needs `brew install libomp` on macOS.
