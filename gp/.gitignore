@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+models/*.joblib
+
+# Project notes / markdown docs (kept local)
+docs/
