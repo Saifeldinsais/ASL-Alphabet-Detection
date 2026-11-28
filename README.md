@@ -18,7 +18,6 @@ gp/
 ├── data/
 │   ├── raw/                     Downloaded datasets (not committed)
 │   └── processed/               landmarks.csv cache, created by the notebook (not committed)
-├── src/make_split.py            Standalone helper, not used by the notebook
 ├── requirements.txt             Python dependencies
 └── check_env.py                 Checks libraries, MediaPipe model and webcam
 ```
